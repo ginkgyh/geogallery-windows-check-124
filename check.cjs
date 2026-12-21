@@ -35,8 +35,28 @@ process.on('unhandledRejection',fail);
       await page.addInitScript(()=>{
         const Native=window.RTCPeerConnection;
         window.testConnections=[];
+        const events=window.testEvents=[];
+        const describe=line=>{
+          const parts=line.split(' '),address=parts[4]||'';
+          const type=['host','srflx','prflx','relay'].find(v=>parts[7]===v)||'other';
+          return type+'-'+(address.endsWith('.local')?'mdns':address.includes(':')?'v6':'v4')
+        };
         window.RTCPeerConnection=window.webkitRTCPeerConnection=class extends Native{
-          constructor(options){super(options);window.testConnections.push(this)}
+          constructor(options){
+            super(options);window.testConnections.push(this);
+            this.addEventListener('icecandidate',e=>{if(e.candidate)events.push('local '+describe(e.candidate.candidate))});
+            this.addEventListener('icecandidateerror',e=>events.push('STUN error '+Number(e.errorCode)));
+            this.addEventListener('iceconnectionstatechange',()=>events.push('ice '+this.iceConnectionState));
+            this.addEventListener('signalingstatechange',()=>events.push('signal '+this.signalingState));
+          }
+          addIceCandidate(v,...args){
+            if(v?.candidate)events.push('remote '+describe(v.candidate));
+            return super.addIceCandidate(v,...args)
+          }
+          setRemoteDescription(d,...args){
+            for(const line of (d?.sdp||'').split('\n'))if(line.startsWith('a=candidate:'))events.push('sdp '+describe(line.trim()));
+            return super.setRemoteDescription(d,...args)
+          }
         };
       });
       step='public page and TLS';
@@ -99,6 +119,7 @@ process.on('unhandledRejection',fail);
       try{
         const counts=await page.evaluate(async()=>{
           const total={channels:0,host:0,srflx:0,prflx:0,relay:0,connected:0};
+          total.events=(window.testEvents||[]).slice(0,25);
           for(const pc of window.testConnections||[]){
             total.channels++;
             if(pc.connectionState==='connected')total.connected++;
