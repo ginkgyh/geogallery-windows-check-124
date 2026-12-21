@@ -13,8 +13,8 @@ process.on('unhandledRejection',fail);
 (async()=>{
   assert.equal(process.platform,'win32');
   const u=new URL(url);
-  assert.match(u.hostname,/^[a-z0-9-]+\.[a-z0-9-]+\.chatgpt\.site$/);
-  assert(u.protocol==='https:'&&!u.search&&!u.username&&!u.password&&!u.port&&u.pathname==='/');
+  assert.equal(u.hostname,'ginkgyh.github.io');
+  assert(u.protocol==='https:'&&!u.search&&!u.username&&!u.password&&!u.port&&u.pathname==='/unison-gallery/');
   assert.match(u.hash,/^#gg2=gg-[a-f0-9]{40}\.[A-Za-z0-9_-]{87}$/);
   assert.match(permit,/^GG-(?:[A-Z2-7]{4}-){6}[A-Z2-7]{2}$/);
   const executables=[
@@ -27,7 +27,7 @@ process.on('unhandledRejection',fail);
   let passed=0;
   for(const executablePath of selected.filter(Boolean)){
     step='launch Windows browser';
-    const browser=await chromium.launch({executablePath,headless:true,args:['--disable-extensions','--disable-component-update','--disable-sync','--disable-background-networking']});
+    const browser=await chromium.launch({executablePath,headless:true,args:['--no-proxy-server','--disable-extensions','--disable-component-update','--disable-sync','--disable-background-networking']});
     const ctx=await browser.newContext({acceptDownloads:false,ignoreHTTPSErrors:false,serviceWorkers:'block'});
     const page=await ctx.newPage();
     try{
@@ -64,7 +64,7 @@ process.on('unhandledRejection',fail);
       const doc=await page.goto(url,{timeout:35000,waitUntil:'domcontentloaded'});
       console.log('Document HTTP '+doc.status());
       assert(doc.ok()&&page.url()===url&&(await doc.securityDetails())?.protocol.startsWith('TLS'));
-      ok('Trusted public HTTPS, exact invitation preserved');
+      ok('No browser proxy, trusted HTTPS, exact project invitation preserved');
       step='authenticated host handshake';
       await page.waitForSelector('.gg-start [role=alert], #ggs-permit-input',{timeout:48000});
       assert(await page.locator('#ggs-permit-input').count()===1);
