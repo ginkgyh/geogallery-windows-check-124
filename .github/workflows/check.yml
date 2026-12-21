@@ -1,0 +1,20 @@
+name: Windows browser check
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - name: Load synthetic test
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Install pinned browser testing library
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Open the synthetic fixture from Windows
+        run: node check.cjs
+        env:
+          TEST_JOIN: ${{ secrets.TEST_JOIN }}
+          TEST_PERMIT: ${{ secrets.TEST_PERMIT }}
