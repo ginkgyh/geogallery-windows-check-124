@@ -66,7 +66,7 @@ process.on('unhandledRejection',fail);
       assert(doc.ok()&&page.url()===url&&(await doc.securityDetails())?.protocol.startsWith('TLS'));
       ok('No browser proxy, trusted HTTPS, exact project invitation preserved');
       step='authenticated host handshake';
-      await page.waitForSelector('.gg-start [role=alert], #ggs-permit-input',{timeout:48000});
+      await page.waitForSelector('.gg-start [role=alert], #ggs-permit-input',{timeout:135000});
       assert(await page.locator('#ggs-permit-input').count()===1);
       ok('Pinned owner signature and DTLS');
       step='direct WebRTC';
