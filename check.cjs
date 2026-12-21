@@ -23,8 +23,9 @@ process.on('unhandledRejection',fail);
     'C:/Program Files/Google/Chrome/Application/chrome.exe'
   ].filter(x=>fs.existsSync(x));
   assert(executables.length>0);
-  let success=false;
-  for(const executablePath of executables.slice(0,2)){
+  const selected=[executables.find(x=>x.includes('Edge')),executables.find(x=>x.includes('Chrome'))];
+  let passed=0;
+  for(const executablePath of selected.filter(Boolean)){
     step='launch Windows browser';
     const browser=await chromium.launch({executablePath,headless:true,args:['--disable-extensions','--disable-component-update','--disable-sync','--disable-background-networking']});
     const ctx=await browser.newContext({acceptDownloads:false,ignoreHTTPSErrors:false,serviceWorkers:'block'});
@@ -92,7 +93,7 @@ process.on('unhandledRejection',fail);
       step='all bands and point query';
       const valid=await page.evaluate(async()=>{
         const index=await (await fetch('/api/list')).json();
-        if(index.role!=='read'||index.items.length!==1||index.items[0].name!=='sample.tif'||index.items[0].count!==4)return false;
+        if(index.role!=='read'||index.items.length!==1||index.items[0].name!=='sample.tif'||index.items[0].count!==4||'path' in index.items[0])return false;
         const id=index.items[0].id;
         const point=await(await fetch('/api/point/'+id+'?x=0&y=0')).json();
         if(JSON.stringify(point.values)!=='[0,512,1024,1536]')return false;
@@ -112,8 +113,7 @@ process.on('unhandledRejection',fail);
       await page.locator('#v-memberinfo').waitFor();
       await page.waitForFunction(()=>document.querySelector('#gg-viewer canvas')?.width>0);
       ok('Windows viewer canvas');
-      success=true;
-      break;
+      passed++;
     }catch{
       console.log('Incomplete '+step);
       try{
@@ -133,5 +133,7 @@ process.on('unhandledRejection',fail);
       }catch{}
     }finally{await browser.close()}
   }
-  if(!success)fail()
+  step='both Windows browsers required';
+  if(passed!==selected.length)fail();
+  else ok('Both Windows browsers independently opened the shared fixture')
 })().catch(fail);
