@@ -70,15 +70,20 @@ process.on('unhandledRejection',fail);
       assert(await page.locator('#ggs-permit-input').count()===1);
       ok('Pinned owner signature and DTLS');
       step='direct WebRTC';
-      const route=await page.evaluate(async()=>{
+      // The signed handshake may finish before Chromium's statistics snapshot.
+      // Wait for an actual selected candidate pair, keeping all assertions.
+      const pairHandle=await page.waitForFunction(async()=>{
         const pc=window.testConnections.find(x=>x.connectionState==='connected');
         if(!pc)return null;
         const stats=await pc.getStats();
         const t=[...stats.values()].find(x=>x.type==='transport'&&x.selectedCandidatePairId);
         const pair=stats.get(t?.selectedCandidatePairId);
         if(!pair||pair.state!=='succeeded')return null;
-        return [pair.localCandidateId,pair.remoteCandidateId].map(k=>stats.get(k)?.candidateType)
-      });
+        const types=[pair.localCandidateId,pair.remoteCandidateId].map(k=>stats.get(k)?.candidateType);
+        return types.every(Boolean)?types:null
+      },null,{polling:250,timeout:8000});
+      const route=await pairHandle.jsonValue();
+      await pairHandle.dispose();
       assert(route?.length===2&&route.every(x=>['host','srflx','prflx'].includes(x)));
       ok('Direct channel '+route.join(' to '));
       step='access boundary before login';
