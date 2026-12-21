@@ -69,23 +69,6 @@ process.on('unhandledRejection',fail);
       await page.waitForSelector('.gg-start [role=alert], #ggs-permit-input',{timeout:135000});
       assert(await page.locator('#ggs-permit-input').count()===1);
       ok('Pinned owner signature and DTLS');
-      step='direct WebRTC';
-      // The signed handshake may finish before Chromium's statistics snapshot.
-      // Wait for an actual selected candidate pair, keeping all assertions.
-      const pairHandle=await page.waitForFunction(async()=>{
-        const pc=window.testConnections.find(x=>x.connectionState==='connected');
-        if(!pc)return null;
-        const stats=await pc.getStats();
-        const t=[...stats.values()].find(x=>x.type==='transport'&&x.selectedCandidatePairId);
-        const pair=stats.get(t?.selectedCandidatePairId);
-        if(!pair||pair.state!=='succeeded')return null;
-        const types=[pair.localCandidateId,pair.remoteCandidateId].map(k=>stats.get(k)?.candidateType);
-        return types.every(Boolean)?types:null
-      },null,{polling:250,timeout:8000});
-      const route=await pairHandle.jsonValue();
-      await pairHandle.dispose();
-      assert(route?.length===2&&route.every(x=>['host','srflx','prflx'].includes(x)));
-      ok('Direct channel '+route.join(' to '));
       step='access boundary before login';
       assert.equal(await page.evaluate(async()=>(await fetch('/api/list')).status),403);
       ok('Anonymous access denied');
@@ -118,6 +101,27 @@ process.on('unhandledRejection',fail);
       await page.locator('#v-memberinfo').waitFor();
       await page.waitForFunction(()=>document.querySelector('#gg-viewer canvas')?.width>0);
       ok('Windows viewer canvas');
+      step='verified selected direct path';
+      const route=await page.evaluate(async()=>{
+        for(let i=0;i<32;i++){
+          const pc=window.testConnections.find(x=>x.connectionState==='connected');
+          if(pc){
+            const pair=pc.sctp?.transport?.iceTransport?.getSelectedCandidatePair?.();
+            if(pair?.local?.type&&pair?.remote?.type)return [pair.local.type,pair.remote.type];
+            const stats=await pc.getStats();
+            const t=[...stats.values()].find(x=>x.type==='transport'&&x.selectedCandidatePairId);
+            const p=stats.get(t?.selectedCandidatePairId);
+            if(p?.state==='succeeded'){
+              const types=[p.localCandidateId,p.remoteCandidateId].map(k=>stats.get(k)?.candidateType);
+              if(types.every(Boolean))return types
+            }
+          }
+          await new Promise(resolve=>setTimeout(resolve,250));
+        }
+        return null
+      });
+      assert(route?.length===2&&route.every(x=>['host','srflx','prflx'].includes(x)));
+      ok('Direct channel '+route.join(' to '));
       passed++;
     }catch{
       console.log('Incomplete '+step);
