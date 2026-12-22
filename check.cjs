@@ -81,8 +81,10 @@ process.on('unhandledRejection',fail);
       step='all bands and point query';
       const valid=await page.evaluate(async()=>{
         const index=await (await fetch('/api/list')).json();
-        if(index.role!=='read'||index.items.length!==1||index.items[0].name!=='sample.tif'||index.items[0].count!==4||'path' in index.items[0])return false;
-        const id=index.items[0].id;
+        if(index.role!=='read'||index.items.length!==2||index.items.some(f=>'path' in f))return false;
+        const tif=index.items.find(f=>f.name==='sample.tif'),png=index.items.find(f=>f.name==='sample.png');
+        if(tif?.count!==4||png?.count!==3)return false;
+        const id=tif.id;
         const point=await(await fetch('/api/point/'+id+'?x=0&y=0')).json();
         if(JSON.stringify(point.values)!=='[0,512,1024,1536]')return false;
         for(let band=1;band<=4;band++){
@@ -92,15 +94,61 @@ process.on('unhandledRejection',fail);
           if(bitmap.width<16||bitmap.height<8)return false;
           bitmap.close();
         }
-        return (await fetch('/api/original/'+id)).status===403&&(await fetch('/api/sharing')).status===403
+        const meta=await (await fetch('/api/meta/'+png.id)).json();
+        if(!meta.geo||meta.crs!=='EPSG:4326'||JSON.stringify(meta.bounds)!=='[0,0,32,16]')return false;
+        const native=await fetch('/api/map/'+png.id+'?display=original&w=64&h=32');
+        if(!native.ok||JSON.parse(native.headers.get('X-GeoGallery-Scale')).mode!=='original')return false;
+        const image=await createImageBitmap(await native.blob()),canvas=document.createElement('canvas');
+        canvas.width=64;canvas.height=32;
+        const context=canvas.getContext('2d');context.drawImage(image,0,0);image.close();
+        if(JSON.stringify([...context.getImageData(0,0,1,1).data])!=='[12,34,56,255]')return false;
+        const target='?lon=12&lat=8';
+        const a=await (await fetch('/api/locate/'+id+target)).json();
+        const b=await (await fetch('/api/locate/'+png.id+target)).json();
+        if(JSON.stringify(a)!==JSON.stringify(b))return false;
+        return (await fetch('/api/original/'+id)).status===403&&(await fetch('/api/original/'+png.id)).status===403&&(await fetch('/api/sharing')).status===403
       });
       assert(valid);
-      ok('Four raster band decodes, expected pixel values, restricted original and owner controls');
+      ok('Four TIFF band decodes, original PNG color and matching geographic coordinates, restricted originals');
       step='viewer';
-      await page.locator('.gg-card [data-go^="open:"]').first().click();
+      await page.evaluate(()=>showFile(G.items.find(f=>f.name==='sample.tif').id));
       await page.locator('#v-memberinfo').waitFor();
       await page.waitForFunction(()=>document.querySelector('#gg-viewer canvas')?.width>0);
       ok('Windows viewer canvas');
+      step='mixed TIFF and PNG comparison';
+      await page.evaluate(()=>{
+        const fetchNative=window.fetch;
+        window.testMapBoxes=[];
+        window.fetch=async function(url,opts){
+          if(typeof url==='string'&&url.startsWith('/api/map/')){
+            const u=new URL(url,location.origin);
+            if(u.searchParams.has('box'))window.testMapBoxes.push([u.pathname.split('/').pop(),u.searchParams.get('box')])
+          }
+          return fetchNative(url,opts)
+        }
+      });
+      await page.locator('[data-do="page:compare"]').click();
+      await page.waitForFunction(()=>document.querySelectorAll('#gg-multi .mc-card[data-ready="1"]').length===2);
+      await page.locator('#gg-multi [data-mc=add]').click();
+      await page.locator('#mc-search').fill('sample.png');
+      await page.locator('#mc-files [data-file]').first().click();
+      await page.locator('#gg-multi [data-mc=applyFiles]').click();
+      await page.waitForFunction(()=>document.querySelectorAll('#gg-multi .mc-card[data-ready="1"]').length===3);
+      const pngCard=page.locator('#gg-multi .mc-card').nth(2);
+      assert((await pngCard.locator('.mc-range').innerText()).includes('RGB'));
+      assert.equal(await pngCard.locator('[data-mc=align]').count(),0);
+      await pngCard.locator('[data-mc=in]').click();
+      await page.waitForFunction(()=>document.querySelectorAll('#gg-multi .mc-card[data-ready="1"]').length===3);
+      const synced=await page.evaluate(()=>{
+        const tif=G.items.find(f=>f.name==='sample.tif').id,png=G.items.find(f=>f.name==='sample.png').id;
+        const a=window.testMapBoxes.filter(row=>row[0]===tif).at(-1)?.[1];
+        const b=window.testMapBoxes.filter(row=>row[0]===png).at(-1)?.[1];
+        if(!a||!b)return false;
+        const x=a.split(',').map(Number),y=b.split(',').map(Number);
+        return x.every((v,i)=>Math.abs(v-y[i])<.004)&&(x[2]-x[0]<.96||x[3]-x[1]<.96)
+      });
+      assert(synced);
+      ok('Three comparison panes, TIFF numeric channels and original PNG synchronized over the same extent');
       step='verified selected direct path';
       const route=await page.evaluate(async()=>{
         for(let i=0;i<32;i++){
